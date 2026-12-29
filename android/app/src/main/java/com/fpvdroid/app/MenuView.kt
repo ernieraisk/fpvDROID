@@ -58,6 +58,8 @@ data class MenuState(
     val sweeping: Boolean = false,
     /** What the Spectrum tab draws; null: nothing (it is not on screen, or there is no radio). */
     val spectrum: Spectrum? = null,
+    /** The Spectrum tab's alarm; null: it is off. */
+    val alarm: SpectrumAlarmState? = null,
     /** The analog standard or HDZero mode of the picture watched, once the decoder has locked to it; null: none. */
     val videoStd: VideoStd? = null,
     /** The Record button (DvrControl): once a clip is started, Stop stays through a loss of sync. */
@@ -118,6 +120,11 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
          * does (another tab was opened). Picking a channel on it comes as [onTune], and ends the sweep too.
          */
         fun onSweep(on: Boolean) {}
+        /**
+         * The Spectrum tab's alarm was turned on (a look at the band every few seconds, in place of the endless sweep) or
+         * off. Whatever ends the sweep ends it too: another tab, a channel picked, the menu closed.
+         */
+        fun onSpectrumAlarm(on: Boolean) {}
         /** The Spectrum tab now shows another span (another band or system: [Plans.of] says which). */
         fun onSpectrumSpan() {}
         /** The DVR tab wants the clips kept within the space set for them and counted ([setDvrClips]): it was opened,

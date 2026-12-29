@@ -42,6 +42,9 @@ class SpectrumView(ctx: Context) : View(ctx) {
     /** The channel being watched, if it is one of [plan]'s (MHz; 0: none). */
     var chosenMhz = 0.0
         set(v) { if (field != v) { field = v; names = null; invalidate() } }
+    /** The alarm's level, drawn across the graph (dB; null: the alarm is off). */
+    var alarmDb: Int? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
     private val span get() = plan.span
     /** Said in the middle of the graph while there is nothing to draw. */
     var emptyText = ""
@@ -66,6 +69,12 @@ class SpectrumView(ctx: Context) : View(ctx) {
     }
     private val wifiEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f) }
     private val dashes = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
+    private val alarmLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.5f)
+        color = Skin.WARN
+        pathEffect = dashes
+    }
     private val box = RectF()
     private val trace = Path()
     private val area = Path()
@@ -164,8 +173,8 @@ class SpectrumView(ctx: Context) : View(ctx) {
         val bottom = plotBottom
         val r = dp(14f)
         val sp = spectrum
-        // the scale: at least 30 dB, else the strongest carrier and a little room, in steps of 10
-        val peak = sp?.carriers?.maxOfOrNull { it.snrDb } ?: 0f
+        // the scale: at least 30 dB, else the strongest carrier (or the alarm's level) and a little room, in steps of 10
+        val peak = max(sp?.carriers?.maxOfOrNull { it.snrDb } ?: 0f, alarmDb?.toFloat() ?: 0f)
         topDb = (ceil((peak + 4f) / 10f) * 10f).coerceIn(30f, 60f)
 
         box.set(dp(0.75f), plotTop, w - dp(0.75f), bottom)
@@ -209,6 +218,7 @@ class SpectrumView(ctx: Context) : View(ctx) {
         // the spectrum: a filled line, broken where nothing has been seen
         if (sp != null && !sp.empty) drawTrace(c, sp, bottom)
         else if (emptyText.isNotEmpty()) c.drawText(emptyText, w / 2, (plotTop + bottom) / 2 - (middle.descent() + middle.ascent()) / 2, middle)
+        alarmDb?.let { c.drawLine(0f, yOf(it.toFloat()), w, yOf(it.toFloat()), alarmLine) }
         drawWifiNames(c)
         c.restore()
         paint.style = Paint.Style.STROKE

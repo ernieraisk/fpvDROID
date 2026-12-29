@@ -337,6 +337,15 @@
     <string name="picker_channels">Channels</string>
     <string name="sweep">Sweep</string>
     <string name="sweep_running">Sweeping</string>
+    <!-- the button that turns the alarm on: a look at the band every 10 seconds, and a sound when a signal is strong -->
+    <string name="alarm">Alarm</string>
+    <string name="alarm_stop">Stop alarm</string>
+    <!-- before the slider that sets how strong ("15 dB") -->
+    <string name="alarm_level">Alarm from</string>
+    <!-- seconds until the next look -->
+    <string name="alarm_next">Next sweep in %1$d s</string>
+    <!-- a signal that set it off: its channel or frequency, and its strength -->
+    <string name="alarm_signal">%1$s · %2$d dB</string>
     <!-- in the graph while it has nothing to draw -->
     <string name="spectrum_no_radio">The spectrum shows once the radio is running</string>
     <string name="spectrum_sweeping">Sweeping…</string>
@@ -481,6 +490,9 @@
     <string name="status_scanning_detail">Looking for video on every channel.</string>
     <string name="status_sweeping">Spectrum</string>
     <string name="status_sweeping_detail">Picture paused while sweeping.</string>
+    <string name="status_alarm">Signal</string>
+    <string name="status_alarm_detail">Strong signal: %1$s.</string>
+    <string name="status_alarm_waiting">Alarm on: sweeps every %1$d seconds.</string>
     <string name="status_usb_test">USB check</string>
     <string name="status_usb_test_detail">%1$.0f MS/s · %2$.0f s\n%3$d of %4$d blocks · %5$d gaps · %6$d restarts</string>
     <string name="status_starting">Starting…</string>

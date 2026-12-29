@@ -106,6 +106,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
      * picked, another tab is opened or the menu is closed. Opening the menu again does not start it by itself.
      */
     private var sweepOn = false
+    /** The Spectrum tab's alarm: on, its looks at the band take the place of the endless sweep ([sweepOn] stays true). */
+    private val alarm = SpectrumAlarm()
+    private val sounder by lazy { AlarmSounder(this, ui, engine::log) }
 
     private lateinit var usbCheck: UsbCheck
     /** Debug: the [soak] test is under way, which goes on with the app away. */
@@ -293,6 +296,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onDestroy() {
         dvr.close()
         dev.close()
+        sounder.close()
         usbCheck.close()
         updates.close()
         ui.removeCallbacksAndMessages(null)
@@ -427,6 +431,52 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val (lo, hi) = Plans.of(settings).span
         engine.sweep(lo * 1e6, hi * 1e6)
         mode = Mode.SWEEP
+        alarm.sweepStarted(android.os.SystemClock.elapsedRealtime())
+    }
+
+    /** The Spectrum tab's alarm goes on: a look that is over is judged, and one that is due begins. */
+    private fun runAlarm(seen: Spectrum?) {
+        if (!alarm.on || link.state != UsbLink.State.RUNNING || testing || !sweepWanted()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        when {
+            mode == Mode.SCAN -> {}   // it has the radio until it ends (radioState then sweeps)
+            alarm.looking && mode != Mode.SWEEP -> startSweep()   // the radio lost the look: again
+            alarm.due(now) -> startSweep()
+            alarm.judge(seen, settings.alarmDb) -> {
+                engine.idle()   // a rest until the next look
+                mode = Mode.IDLE
+                alarm.over?.let {
+                    engine.log("spectrum alarm: ${it.mhz} MHz, ${it.snrDb} dB (level ${settings.alarmDb} dB)")
+                    sounder.sound()
+                }
+            }
+        }
+    }
+
+    /** What the Spectrum tab, and the status line, say of the alarm; null: it is off. */
+    private fun alarmState(): SpectrumAlarmState? = if (!alarm.on) null else SpectrumAlarmState(
+        nextInS = alarm.nextInS(android.os.SystemClock.elapsedRealtime()),
+        over = alarm.over?.let {
+            val name = Plans.of(settings).spot(it.mhz, it.widthMhz, settings.band).copy(kind = it.kind).name
+            getString(R.string.alarm_signal, name, it.snrDb.roundToInt())
+        })
+
+    private fun withAlarm(st: MenuState): MenuState {
+        val a = alarmState() ?: return st
+        // (what else the status has to say, trouble or a scan, comes first)
+        if (mode != Mode.SWEEP && mode != Mode.IDLE) return st.copy(alarm = a)
+        return if (a.over != null) st.copy(alarm = a, tone = Tone.WARN, headline = getString(R.string.status_alarm),
+            detail = getString(R.string.status_alarm_detail, a.over))
+        else st.copy(alarm = a, tone = Tone.BUSY, headline = getString(R.string.status_sweeping),
+            detail = getString(R.string.status_alarm_waiting, SpectrumAlarm.EVERY_MS / 1000))
+    }
+
+    /** The tab's sweep is wanted ([on]) or not, without the alarm; one that was resting gives the radio back too. */
+    private fun setSweep(on: Boolean) {
+        val rested = alarm.on && mode == Mode.IDLE
+        alarm.end()
+        sweepOn = on
+        if (rested && !sweepWanted()) resume() else syncSweep()
     }
 
     /**
@@ -458,17 +508,27 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     // ---------------------------------------------------------------------------------------- MenuView.Listener
     override fun onTune() {
         sweepOn = false   // a channel picked on the Spectrum tab: the picture it was looking for
+        alarm.end()
         showChannel()
         tune(fresh = true)
     }
 
     override fun onSweep(on: Boolean) {
-        sweepOn = on && menu.isOpen
-        syncSweep()
+        setSweep(on && menu.isOpen)
+        refresh()
+    }
+
+    override fun onSpectrumAlarm(on: Boolean) {
+        setSweep(menu.isOpen)   // off: back to the endless sweep
+        if (on && sweepWanted()) {
+            alarm.begin()
+            if (mode == Mode.SWEEP) startSweep()   // a look of its own, from its first pass
+        }
         refresh()
     }
 
     override fun onSpectrumSpan() {
+        if (alarm.on) alarm.begin()   // what it found was on the old span; the first look at the new one is due now
         if (mode == Mode.SWEEP) startSweep()   // the sweep moves to the new span
     }
 
@@ -631,7 +691,9 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         val st = base.copy(record = dvr.state, dev = dev.state, usbCheck = usbCheck.state)
         applyView()   // the picture's shape, as the status just said it, on the system picked
         // closed, the menu still shows its status line over the picture
-        menu.render(if (running && menu.showsSpectrum) st.copy(spectrum = spectrum()) else st)
+        val seen = if (running && menu.showsSpectrum) spectrum() else null
+        runAlarm(seen)
+        menu.render(if (link.state == UsbLink.State.RUNNING) withAlarm(st.copy(spectrum = seen)) else st)
     }
 
     /** What the radio has seen of the span the Spectrum tab shows. */
@@ -957,8 +1019,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         menu.close()   // all but its status line, which stays over the picture while it has something to say
         tellRefresh()   // from here on the screen's rate is the one it flies at
         menuAuto = false
-        sweepOn = false
-        syncSweep()   // a sweep under way gives way to the picture
+        setSweep(false)   // a sweep under way gives way to the picture
         showPicture()
     }
 

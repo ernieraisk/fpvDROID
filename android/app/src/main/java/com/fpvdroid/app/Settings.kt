@@ -155,6 +155,7 @@ class Settings(private val prefs: SharedPreferences) {
     // spectrum: whose channels it marks (Plans)
     var spectrumSystem by pref("spectrum_marks", ChannelSystem.ANALOG)
     var djiModel by pref("dji_model", 0)                     // Plans.djiModels
+    var alarmDb by pref("spectrum_alarm_db", ALARM_DB)       // its alarm: from this strong, dB over the noise (ALARM_DB_MIN..MAX)
     /**
      * USB mode Auto: how many more switches to USB 3 may lose the adapter before a plug-in goes without ([UsbLink]). One on
      * a phone that has not had it at USB 3: it would most likely lose it the same way again (a Galaxy S24 FE does every
@@ -226,6 +227,9 @@ class Settings(private val prefs: SharedPreferences) {
         const val EYE_OFFSET_X_MAX = 0.1f
         const val EYE_OFFSET_Y_MAX = 0.2f
         const val GAIN_MAX = 45f
+        const val ALARM_DB = 15
+        const val ALARM_DB_MIN = 6   // nothing weaker is taken for a signal (native find_carriers)
+        const val ALARM_DB_MAX = 50
 
         /**
          * The window brightness (0..1, in light) for [level] along a brightness slider (0..1), by the curve Android's

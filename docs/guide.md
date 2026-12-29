@@ -79,6 +79,11 @@ important are left out. They are not shown in goggles mode.
   Lowband). Walksnail Avatar uses the DJI V1/V2 channels.
 - DJI, HDZero and other digital signals are recognised and named, whichever channels are marked.
 - 5 GHz Wi-Fi networks are marked too, as in use or idle.
+- **Alarm** (on a phone) looks at the chosen band every 10 seconds, for about four of them, and beeps and vibrates each
+  time it finds a signal at least as strong as **Alarm from**: 6 to 50 dB over the noise, the dashed line on the graph.
+  The beeps are as loud as the phone's alarm volume. Signals recognised as Wi-Fi do not set it off. It runs while the
+  Spectrum tab is on the screen: another tab, picking a channel or closing the menu ends it, and it pauses while the app is
+  in the background or the screen is off.
 
 ## View tab
 

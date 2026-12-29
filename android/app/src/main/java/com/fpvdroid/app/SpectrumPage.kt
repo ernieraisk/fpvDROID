@@ -5,13 +5,14 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import kotlin.math.roundToInt
 
 /**
  * The menu's Spectrum tab, in [page]: whose channels are marked along the top (an analog band, a DJI model or
- * HDZero's band), the graph ([SpectrumView]) under it, and at the foot Sweep and a chip for each thing on the air and each
- * Wi-Fi network. Like the rest of the menu it changes [Settings] itself and tells the [MenuView.Listener] what it did;
- * it knows nothing of the radio. [syncChannel]: the menu's own, for a change the Channel tab shows too (the band, the
- * channel).
+ * HDZero's band), the graph ([SpectrumView]) under it, and at the foot Sweep, the alarm ([SpectrumAlarm]; while it is on,
+ * its level has a row of its own) and a chip for each thing on the air and each Wi-Fi network. Like the rest of the
+ * menu it changes [Settings] itself and tells the [MenuView.Listener] what it did; it knows nothing of the radio.
+ * [syncChannel]: the menu's own, for a change the Channel tab shows too (the band, the channel).
  */
 internal class SpectrumPage(
     private val page: LinearLayout,
@@ -25,6 +26,15 @@ internal class SpectrumPage(
     private val dji: Segmented
     private val graph = SpectrumView(ctx).apply { onPick = { pick(it) } }
     private val sweepButton = PillButton(ctx, ctx.getString(R.string.sweep)).apply { setOnClickListener { on.onSweep(true) } }
+    private val alarmButton = PillButton(ctx, ctx.getString(R.string.alarm)).apply {
+        setOnClickListener { on.onSpectrumAlarm(state.alarm == null) }
+    }
+    private val alarmLevel = label(ctx, "", 13f, Skin.TEXT)
+    private val alarmRow = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+    }
     private val sweepText = label(ctx, "", 12.5f, Skin.TEXT_2)
     private val chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private var chipsShown: List<Pair<String, Int>>? = null   // name, bars
@@ -53,8 +63,18 @@ internal class SpectrumPage(
         page.addView(head)
         // the graph takes whatever height the card has left (the page fills the card: MenuView.scrolling)
         page.addView(graph, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dpi(10f) })
+        alarmRow.addView(label(ctx, ctx.getString(R.string.alarm_level), 13f, Skin.TEXT_2))
+        val level = Slider(ctx, Settings.ALARM_DB_MIN.toFloat(), Settings.ALARM_DB_MAX.toFloat(), s.alarmDb.toFloat(),
+            Settings.ALARM_DB.toFloat()) { v, _ ->
+            s.alarmDb = v.roundToInt()
+            showLevel()
+        }.apply { contentDescription = ctx.getString(R.string.alarm_level) }
+        alarmRow.addView(level, LinearLayout.LayoutParams(0, dpi(34f), 1f).apply { marginStart = dpi(12f) })
+        alarmRow.addView(alarmLevel, LinearLayout.LayoutParams(dpi(52f), -2).apply { marginStart = dpi(10f) })
+        page.addView(alarmRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(6f) })
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(sweepButton, LinearLayout.LayoutParams(-2, dpi(40f)))
+        foot.addView(alarmButton, LinearLayout.LayoutParams(-2, dpi(40f)).apply { marginStart = dpi(8f) })
         foot.addView(sweepText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dpi(14f) })
         val chips = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
@@ -66,6 +86,12 @@ internal class SpectrumPage(
     }
 
     private fun dpi(v: Float) = page.dpi(v)
+
+    /** The alarm's level, in words beside its slider and as the line across the graph. */
+    private fun showLevel() {
+        alarmLevel.say(ctx.getString(R.string.db, s.alarmDb))
+        graph.alarmDb = if (state.alarm != null) s.alarmDb else null
+    }
 
     /** The tab follows [Settings]: whose channels it marks, the band, the channel being watched. */
     fun sync() {
@@ -151,11 +177,21 @@ internal class SpectrumPage(
             else -> ctx.getString(R.string.spectrum_hint)
         }
         sweepButton.isEnabled = st.radioReady && !st.sweeping && !st.scanning
+        val alarm = st.alarm
+        // (the alarm has the radio sweep by itself)
+        sweepButton.visibility = if (alarm == null) View.VISIBLE else View.GONE
+        alarmButton.isEnabled = alarm != null || (st.radioReady && !st.scanning)
+        alarmButton.say(ctx.getString(if (alarm == null) R.string.alarm else R.string.alarm_stop))
+        alarmRow.visibility = if (alarm == null) View.GONE else View.VISIBLE
+        showLevel()
         sweepButton.say(ctx.getString(if (st.sweeping) R.string.sweep_running else R.string.sweep))
+        sweepText.setTextColor(if (alarm?.over != null) Skin.WARN else Skin.TEXT_2)
         val (lo, hi) = graph.plan.span
         sweepText.sayOrGo(when {
             SystemClock.uptimeMillis() - analogOnlyAt < ANALOG_ONLY_MS -> ctx.getString(R.string.spectrum_analog_only)
             !st.radioReady -> ""
+            alarm != null -> alarm.over ?: alarm.nextInS?.let { ctx.getString(R.string.alarm_next, it) }
+                ?: ctx.getString(R.string.sweep_running)
             !sp?.carriers.isNullOrEmpty() || graph.wifi.any { it.active } -> ctx.getString(R.string.spectrum_in_use)
             graph.wifi.isNotEmpty() -> ctx.getString(R.string.spectrum_idle_wifi)
             st.scanning -> ctx.getString(R.string.spectrum_waiting_scan)
