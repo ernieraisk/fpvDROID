@@ -312,8 +312,11 @@ class FakeEngine : Engine, Recorder {
     /** Passes the sweep has finished ("sweeps" in the spectrum). */
     var sweeps = 0
 
-    @Synchronized override fun sweep(loHz: Double, hiHz: Double) {
-        rec("sweep", loHz, hiHz)
+    /** The analog video a sweep that checks for it finds ("videos"); null: it does not check (USB 2). */
+    var videos: List<Carrier>? = null
+
+    @Synchronized override fun sweep(loHz: Double, hiHz: Double, checkVideo: Boolean) {
+        if (checkVideo) rec("sweep", loHz, hiHz, "video") else rec("sweep", loHz, hiHz)
         endClip()
         if (!isOpen) return
         sweeps = 0
@@ -344,6 +347,11 @@ class FakeEngine : Engine, Recorder {
                     put(v)
                 }
             })
+            videos?.let { vs ->
+                put("videos", JSONArray().apply {
+                    for (c in vs) put(JSONObject().put("mhz", c.mhz).put("width", c.widthMhz).put("snr", c.snrDb.toDouble()))
+                })
+            }
             put("carriers", JSONArray().apply {
                 if (isOpen) for (c in carriers) put(JSONObject().put("mhz", c.mhz).put("width", c.widthMhz).put("snr", c.snrDb.toDouble())
                     .apply { c.kind?.let { put("kind", it.code) } })

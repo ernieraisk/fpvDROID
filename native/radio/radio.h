@@ -93,7 +93,9 @@ public:
   // band picture (spectrum_json). One pass over 300 MHz is 11 or 12 retunes. Scans add their steps to it too. Each
   // sweep step's capture also says what it recognises on the air (sweep.h: StepAnalysers), such as which signals are
   // DJI, HDZero or another digital system (digital.h) and where Wi-Fi networks are (wifi.h); scans do not judge that.
-  void sweep(double lo_hz, double hi_hz);
+  // check_video: what a step sees that could be analog video it captures for longer (as a scan does), and says whether it
+  // is: "videos" of the band picture. (Not on a USB 2 link, whose bursts have no lines to check.)
+  void sweep(double lo_hz, double hi_hz, bool check_video = false);
   void idle();
   // The three setters below only take effect at the next watch() (the next tune). Each returns true when it
   // changed something, so that a watch already running has to be started again (watch()) to have it.
@@ -236,7 +238,8 @@ public:
   //   {"first_mhz", "bin_mhz", "db": [dB over the noise floor, null where nothing has been seen],
   //    "carriers": [{"mhz", "width", "snr", "kind"}], "at_mhz": the step being taken now (0: not sweeping or scanning),
   //    "at_width_mhz", "sweeps": passes finished since sweep() (0 while the first is under way),
-  //    "signals": [{"lo_mhz", "hi_mhz", "kind", "label", "active"}]}
+  //    "signals": [{"lo_mhz", "hi_mhz", "kind", "label", "active"}], "videos": [{"mhz", "width", "snr"}]}
+  // "videos": the analog video that the last sweep made sure of; there only if that sweep checked for it.
   // "signals": what sweeps have recognised on the air reaching into lo..hi, each a span of the band, by its "kind":
   //   "dji", "hdzero", "hdzero_narrow" or "digital": digital video (digital.h), the edges of its block as measured.
   //   "label" is the system ("DJI", "HDZero", "HDZero narrow", "Digital"), "active" true (a video link sends all the
@@ -376,6 +379,8 @@ private:
   Pilots _pilots;  // what the scan under way, or the last one, found (begin_scan empties it)
   BandPicture _band;  // what scans and sweeps have seen, and what sweeps have recognised in it (sweep.h)
   Sweep _sweep;       // the span and the passes of the sweep asked for last
+  bool _sweep_checks = false;  // ... which is to check for analog video
+  uint64_t _swept = 0;         // its passes with every step measured and in _band
   bool _superspeed = false, _open = false;
   std::string _chip;
 
@@ -440,6 +445,8 @@ private:
   std::atomic<size_t> _step{0}, _plan_n{0};
   int _step_sel = 1;  // the steps' rate_sel
   std::vector<Hump> _humps;  // this step's candidates (from the first kPsdSpan of the capture)
+  bool _checking = false;    // the sweep under way checks for analog video, at these places of the step (video_candidates)
+  std::vector<SweptVideo> _maybe_video;
   StepAnalysers _analysers;  // what each sweep step's capture is measured for (sweep.h)
   double _resume_hz = 0;
   ScanCandidates _candidates;  // on a USB 2 link: what the plan's steps saw, for the scan's last part

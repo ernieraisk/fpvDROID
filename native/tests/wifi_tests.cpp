@@ -152,10 +152,10 @@ static void add_intermod(std::vector<cf> &x, const Intermod &im, double centre_h
 }
 
 // What a sweep step hears: kStepSamples at 40 MS/s centred on centre_hz from t0_s on, noise of kNoiseSigma.
-static std::vector<cf> capture(const Air &air, double centre_hz, double t0_s, uint64_t seed) {
+static std::vector<cf> capture(const Air &air, double centre_hz, double t0_s, uint64_t seed, size_t n = kStepSamples) {
   std::mt19937 rng(static_cast<unsigned>(seed));
   std::normal_distribution<float> nd(0, static_cast<float>(kNoiseSigma));
-  std::vector<cf> x(kStepSamples);
+  std::vector<cf> x(n);
   for (auto &v : x) v = cf(nd(rng), nd(rng));
   for (const auto &o : air.ofdm) {
     tx::Ofdm s = o.tx;
@@ -479,6 +479,56 @@ static void time_it() {
   }
 }
 
+// ---------------------------------------------------------------------------------------- video, or not
+// What two passes of a sweep that checks for analog video make sure of, each step taken as Radio::handle_sweep takes it.
+static std::vector<SweptVideo> videos(const Air &air) {
+  Sweep sweep;
+  sweep.start(5635e6, 5755e6);
+  BandPicture picture;
+  picture.sweep_started(sweep.lo(), sweep.hi(), 1000, true);
+  StepAnalysers analysers;
+  double t = 1;
+  uint64_t seed = 1;
+  for (int i = 0; i < 2; i++, sweep.pass_done())
+    for (const double c : sweep.pass()) {
+      std::vector<cf> x = capture(air, c, t += 0.18, seed++, static_cast<size_t>(0.09 * kFs));  // radio.cpp's kCapture
+      Psd psd(1024);
+      psd.add(x.data(), kStepSamples);
+      const auto found = check_candidates(x, kFs, c, video_candidates(psd.db(), kFs, kEdge));
+      x.resize(kStepSamples);
+      StepFindings f = analysers.step(x, kFs, c, kEdge);
+      f.videos = found;
+      picture.add(f, static_cast<int64_t>(t * 1000));
+    }
+  const auto look = picture.look(sweep.lo(), sweep.hi(), 0, 2 * kEdge, 2);
+  CHECK(look.json().find("\"videos\":[") != std::string::npos);
+  for (const auto &v : look.videos) std::fprintf(stderr, "    video at %.1f MHz, %.1f wide, %.1f dB\n", v.hz / 1e6, v.width_hz / 1e6, v.snr_db);
+  return look.videos;
+}
+
+// A router on channel 132 (5660 MHz), idle, in use or busy without a break, 20 to 80 MHz wide, is no video; a VTX on R1
+// (5658 MHz) is, weak, strong or so close that both steps over it cut it, with the router beside it or without.
+static void a_router_is_no_video_and_a_vtx_on_its_frequency_is() {
+  const double r1 = 5658;
+  const auto only_r1 = [&](const std::vector<SweptVideo> &v) { return v.size() == 1 && std::fabs(v[0].hz / 1e6 - r1) < 4; };
+  std::fprintf(stderr, "  a router alone:\n");
+  for (const double db : {15., 30., 45.}) {
+    CHECK(videos({{wifi(5660, 20, db, tx::beacons(31.7e-3))}, {}, {}}).empty());
+    CHECK(videos({{wifi(5660, 20, db, tx::traffic(0.3, 11))}, {}, {}}).empty());
+    CHECK(videos({{wifi(5660, 20, db, tx::traffic(0.9, 12))}, {}, {}}).empty());
+    CHECK(videos({{wifi(5690, 80, db, tx::traffic(0.6, 13))}, {}, {}}).empty());
+  }
+  std::fprintf(stderr, "  a VTX on R1 alone:\n");
+  for (const double db : {12., 20., 30., 45.}) {
+    CHECK(only_r1(videos({{}, {{r1, db, 8}}, {}})));
+    // (at 12 dB one that swings so wide is spread too thin to stand 6 dB over the floor: no carrier at all)
+    if (db > 12) CHECK(only_r1(videos({{}, {{r1, db, 12}}, {}})));
+  }
+  std::fprintf(stderr, "  ... beside the router:\n");
+  CHECK(only_r1(videos({{wifi(5660, 20, 20, tx::beacons(31.7e-3))}, {{r1, 25, 8}}, {}})));
+  CHECK(only_r1(videos({{wifi(5660, 20, 15, tx::traffic(0.3, 11))}, {{r1, 30, 8}}, {}})));
+}
+
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--time") == 0) {
     time_it();
@@ -494,6 +544,7 @@ int main(int argc, char **argv) {
   a_strong_vtxs_sidebands_are_not_wifi();
   a_strong_networks_shoulders_are_not_wifi();
   a_front_end_product_is_not_a_network();
+  a_router_is_no_video_and_a_vtx_on_its_frequency_is();
   std::fprintf(stderr, "kp_wifi_tests: %d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }

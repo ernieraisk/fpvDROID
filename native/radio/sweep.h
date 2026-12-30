@@ -58,6 +58,22 @@ private:
   uint64_t _passes = 0;
 };
 
+// Analog video a sweep step has made sure of: a signal whose lines the decoder locks to (check_video). Nothing else on
+// the air has them, Wi-Fi on the same frequency least of all.
+struct SweptVideo {
+  double hz = 0;
+  double width_hz = 0;
+  float snr_db = 0;  // over the floor, as a Hump's
+};
+// Where in a step's spectrum (Psd::db(), fs wide) video may be, relative to the centre: what the step sees whole, and
+// what an edge of it cuts with most of it still in sight. (Two grids half a step apart have a signal 7.5 MHz off the centre
+// at worst, and a VTX close by is up to 20 MHz wide: at R1 both would cut it, by a little.)
+std::vector<SweptVideo> video_candidates(const std::vector<float> &db, double fs, double edge_hz);
+// Those of them that are video, on the band (absolute), by a capture of about 90 ms in a row with the hardware centre on
+// centre_hz. The costly part of a checking sweep: a decoder run a candidate.
+std::vector<SweptVideo> check_candidates(const std::vector<cf> &iq, double fs, double centre_hz,
+                                         const std::vector<SweptVideo> &candidates);
+
 // What one sweep step's capture says (StepAnalysers::step), for the band picture to take in (BandPicture::add).
 struct StepFindings {
   double centre_hz = 0;  // the hardware centre
@@ -65,6 +81,7 @@ struct StepFindings {
   double edge_hz = 0;    // +- of the centre used
   std::vector<float> spectrum;         // the step's spectrum (Psd::db()) through smooth_db: the band picture's levels
   std::vector<DigitalSignal> digital;  // digital video whole in it, or joined with the step below (DigitalScan)
+  std::vector<SweptVideo> videos;      // analog video, where the sweep checks for it (check_candidates; not step()'s)
   BurstStep bursts;                    // what came and went in its 0.1 ms slices, for the Wi-Fi networks (wifi.h)
 };
 
@@ -101,7 +118,8 @@ class BandPicture {
 public:
   BandPicture();
   // A sweep over lo..hi starts: what is older than Sweep::kStaleMs there is forgotten (a scan an hour back).
-  void sweep_started(double lo_hz, double hi_hz, int64_t now_ms);
+  // checks: it checks for analog video. What the last such sweep found of that is forgotten.
+  void sweep_started(double lo_hz, double hi_hz, int64_t now_ms, bool checks = false);
   // A sweep step: its levels, and what it recognised. A digital verdict within the step's reach that the steps over it
   // have not found again for DigitalMap::kKeepMs goes: the levels fade by themselves, being averaged with new ones,
   // but a verdict is only ever confirmed. The step's bursts are weighed against the carriers of the sweep's span with
@@ -120,6 +138,8 @@ public:
     };
     std::vector<Seen> carriers;
     std::vector<Signal> signals;         // by where they begin
+    bool checks = false;                 // the last sweep checked for analog video: videos is what it found
+    std::vector<SweptVideo> videos;
     double at_hz = 0, at_width_hz = 0;   // the step being taken now (0: none), and what a step covers
     uint64_t sweeps = 0;                 // passes finished
     std::string json() const;            // as Radio::spectrum_json gives it (radio.h has the format)
@@ -134,6 +154,8 @@ private:
   BandMap _band;
   DigitalMap _digital;
   WifiWatch _wifi;
+  bool _checks = false;
+  std::vector<SweptVideo> _videos;
   double _lo = Sweep::kBandLo, _hi = Sweep::kBandHi;  // the sweep's span (sweep_started): the carriers Wi-Fi is weighed against
 };
 

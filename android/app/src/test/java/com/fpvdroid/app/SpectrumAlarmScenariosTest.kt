@@ -53,6 +53,25 @@ class SpectrumAlarmScenariosTest : AppHarness() {
         assertTrue(detail, "R4 · 31 dB" in detail)
     }
 
+    /** The user's own router on R1's frequency, not recognised as Wi-Fi: no alarm until there is video there. */
+    @Test
+    fun aRouterIsLetBeAndVideoOnItsFrequencyIsNot() {
+        fake.carriers += Carrier(5660.0, 17.0, 35f)
+        fake.videos = emptyList()
+        alarmOn()
+        assertEquals("video", fake.last("sweep")!!.args.last())
+        lookOver()
+        assertEquals("idle", fake.mode)
+        assertEquals(0, sounded())
+
+        fake.videos = listOf(Carrier(5658.3, 14.0, 28f))
+        advance(8500)
+        assertEquals("sweep", fake.mode)
+        lookOver()
+        assertEquals(1, sounded())
+        assertTrue(detail, "R1 · 28 dB" in detail)
+    }
+
     @Test
     fun aSignalUnderTheLevelIsLetBe() {
         Settings(app).alarmDb = 35

@@ -63,13 +63,27 @@ internal class SpectrumAlarm {
 
     /**
      * What the radio has seen so far of the look under way: true once it is over, with [over] then what it found that is
-     * [levelDb] over the noise or more. Wi-Fi does not count: there is always some.
+     * [levelDb] over the noise or more. Only video counts ([video]).
      */
     fun judge(seen: Spectrum?, levelDb: Int): Boolean {
         if (!looking || seen == null || seen.sweeps < PASSES) return false
         looking = false
-        over = seen.carriers.filter { it.kind != SignalKind.WIFI && it.snrDb >= levelDb }.maxByOrNull { it.snrDb }
+        over = video(seen).filter { it.snrDb >= levelDb }.maxByOrNull { it.snrDb }
         return true
+    }
+
+    /**
+     * What is video in [seen]: the digital systems the radio recognised, and the analog video it has made sure of by its
+     * lines, on a Wi-Fi network's frequency too. Where it could not check (on USB 2), whatever it has not recognised as
+     * something else stands in for the analog. A plain "digital" signal on a Wi-Fi network is taken for the network.
+     */
+    private fun video(seen: Spectrum): List<Carrier> {
+        val wifi = seen.signals.filter { it.kind == SignalKind.WIFI }
+        val digital = seen.carriers.filter { c ->
+            c.kind != null && c.kind != SignalKind.WIFI &&
+                !(c.kind == SignalKind.DIGITAL && wifi.any { c.mhz > it.loMhz && c.mhz < it.hiMhz })
+        }
+        return digital + (seen.videos ?: seen.carriers.filter { it.kind == null })
     }
 
     /** Whole seconds until the next look; null while one is under way. */

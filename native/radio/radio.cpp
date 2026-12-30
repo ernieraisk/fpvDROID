@@ -308,10 +308,12 @@ void Radio::stream_test(int rate_sel, double seconds) {
   _test_result.reset();
 }
 
-void Radio::sweep(double lo_hz, double hi_hz) {
+void Radio::sweep(double lo_hz, double hi_hz, bool check_video) {
   std::lock_guard<std::mutex> l(_m);
   if (!_open) return;
   _sweep.start(lo_hz, hi_hz);
+  _sweep_checks = check_video;
+  _swept = 0;
   _mode = Mode::Sweep;
   _mode_epoch++;
 }
@@ -486,8 +488,10 @@ void Radio::begin_sweep() {
     lo = _sweep.lo();
     hi = _sweep.hi();
     plan = _sweep.pass();
-    _band.sweep_started(lo, hi, now_ms());
+    _checking = _sweep_checks && _superspeed;
+    _band.sweep_started(lo, hi, now_ms(), _checking);
   }
+  _maybe_video.clear();
   KP_LOGI("radio: sweep %.0f..%.0f MHz, %zu steps a pass", lo / 1e6, hi / 1e6, plan.size());
   start_steps(std::move(plan));
   _analysers.sweep_started();
@@ -659,22 +663,41 @@ void Radio::add_extra_steps(const std::vector<ScanPlan::Extra> &extra) {
 
 void Radio::handle_sweep(Bank &b) {
   if (!capture_step(b)) return;
+  if (_checking && _steps.need() < static_cast<size_t>(kCapture * kFs)) {
+    // as in a scan: a step with nothing that could be video is done now, else it goes on capturing for the check
+    _maybe_video = video_candidates(spectrum_db(_steps.iq()), kFs, ScanPlan::kEdge);
+    if (!_maybe_video.empty()) {
+      _steps.want(static_cast<size_t>(kCapture * kFs));
+      return;
+    }
+  }
+  bool pass_done = false;
   if (!next_step()) {
     // a pass done: the next one, on the other grid. Unless a mode call came meanwhile: the next bank takes it up,
     // and a new sweep starts from its own first pass.
     std::vector<double> plan;
     {
       std::lock_guard<std::mutex> l(_m);
-      if (_mode_epoch == _epoch_seen) _sweep.pass_done();
+      if (_mode_epoch == _epoch_seen) _sweep.pass_done(), pass_done = true;
       plan = _sweep.pass();
     }
     start_steps(std::move(plan));
   }
   // the step just taken, while the chip retunes: measured with no lock held (its 12 ms of IQ in a row, which a TDD
   // frame or a burst shows in), then into the band picture
-  const StepFindings f = _analysers.step(_steps.iq(), kFs, _steps.centre_hz(), ScanPlan::kEdge, _superspeed);
+  std::vector<cf> iq = _steps.iq();
+  std::vector<SweptVideo> videos;
+  if (!_maybe_video.empty()) {
+    videos = check_candidates(iq, kFs, _steps.centre_hz(), _maybe_video);
+    for (const SweptVideo &v : videos) KP_LOGI("sweep: video at %.1f MHz, %.1f dB", v.hz / 1e6, v.snr_db);
+    _maybe_video.clear();
+    iq.resize(std::min(iq.size(), static_cast<size_t>(kPsdSpan * kFs)));  // the measures' thresholds are for that much
+  }
+  StepFindings f = _analysers.step(iq, kFs, _steps.centre_hz(), ScanPlan::kEdge, _superspeed);
+  f.videos = std::move(videos);
   std::lock_guard<std::mutex> l(_m);
   _band.add(f, now_ms());
+  if (pass_done && _mode_epoch == _epoch_seen) _swept++;
 }
 
 void Radio::add_spectrum(const std::vector<float> &db, double centre_hz) {

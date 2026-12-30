@@ -148,8 +148,8 @@ See what is in the air before you pick a channel. The Spectrum tab sweeps the wh
 lights up the channels in use, and names the DJI, HDZero and other digital signals it finds. Tap an analog or HDZero
 signal to watch it.
 
-**Alarm** (Android) looks at the band every 10 seconds instead, and beeps and vibrates when a signal is stronger than the
-level you set.
+**Alarm** (Android) looks at the band every 10 seconds instead, and beeps and vibrates when a video signal is
+stronger than the level you set. Wi-Fi does not set it off.
 
 It also marks 5 GHz Wi-Fi networks, the most common thing in the way at 5.8 GHz, and says whether each is in use or
 idle. You can switch the channel marks to DJI's (V1/V2, O3, O4) or HDZero's. Walksnail Avatar uses the DJI V1/V2

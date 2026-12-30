@@ -4,6 +4,8 @@
 #include <cmath>
 #include <sstream>
 
+#include "adapter_lines.h"
+
 namespace kp {
 
 std::vector<double> Sweep::plan(double lo_hz, double hi_hz, int grid) {
@@ -36,10 +38,37 @@ StepFindings StepAnalysers::step(const std::vector<cf> &iq, double fs, double ce
   return f;
 }
 
+namespace {
+constexpr double kCutLeastHz = 12e6;     // a signal cut by a step's edge is worth a check with so much of it in sight
+constexpr double kSameVideoHz = 4e6;     // two finds this close are one transmitter (Pilots::kSameMhz)
+}  // namespace
+
+std::vector<SweptVideo> video_candidates(const std::vector<float> &db, double fs, double edge_hz) {
+  std::vector<SweptVideo> out;
+  const StepSignals s = find_step_signals(db, fs, edge_hz);
+  for (const Hump &h : s.whole) out.push_back({h.offset_hz, h.width_hz, h.snr_db});
+  for (const CutSignal &c : s.cut)
+    if (c.f1_hz - c.f0_hz >= kCutLeastHz) out.push_back({(c.f0_hz + c.f1_hz) / 2, c.f1_hz - c.f0_hz, c.snr_db});
+  return out;
+}
+
+std::vector<SweptVideo> check_candidates(const std::vector<cf> &iq, double fs, double centre_hz,
+                                         const std::vector<SweptVideo> &candidates) {
+  std::vector<SweptVideo> out;
+  for (SweptVideo v : candidates) {
+    if (!check_video(iq.data(), iq.size(), fs, v.hz, {.clock_hz = AdapterLines::clock_from(centre_hz)}).video) continue;
+    v.hz += centre_hz;
+    out.push_back(v);
+  }
+  return out;
+}
+
 BandPicture::BandPicture()
     : _band(Sweep::kBandLo, Sweep::kBandHi, Sweep::kBandBin), _wifi(Sweep::kBandLo, Sweep::kBandHi, Sweep::kBandBin) {}
 
-void BandPicture::sweep_started(double lo_hz, double hi_hz, int64_t now_ms) {
+void BandPicture::sweep_started(double lo_hz, double hi_hz, int64_t now_ms, bool checks) {
+  _checks = checks;
+  _videos.clear();
   _band.forget(lo_hz, hi_hz, now_ms - Sweep::kStaleMs);
   _digital.forget(lo_hz, hi_hz, now_ms - Sweep::kStaleMs);
   _wifi.forget(lo_hz, hi_hz, now_ms - Sweep::kStaleMs);
@@ -49,6 +78,12 @@ void BandPicture::sweep_started(double lo_hz, double hi_hz, int64_t now_ms) {
 
 void BandPicture::add(const StepFindings &f, int64_t now_ms) {
   _band.add(f.spectrum, f.fs, f.centre_hz, f.edge_hz, now_ms);
+  for (const SweptVideo &v : f.videos) {
+    const auto same = std::find_if(_videos.begin(), _videos.end(),
+                                   [&](const SweptVideo &o) { return std::fabs(o.hz - v.hz) < kSameVideoHz; });
+    if (same == _videos.end()) _videos.push_back(v);
+    else if (v.snr_db > same->snr_db) *same = v;
+  }
   _digital.add(f.digital, now_ms);
   // Over the step's whole reach, which goes past the ends of the sweep's span: a signal centred just outside it is
   // judged by the step at that end, and goes the same way.
@@ -83,6 +118,9 @@ BandPicture::Look BandPicture::look(double lo_hz, double hi_hz, double at_hz, do
   for (const auto &n : nets) l.signals.push_back({n.lo_mhz * 1e6, n.hi_mhz * 1e6, "wifi", n.label(), n.busy});
   for (Look::Seen &c : l.carriers)
     if (!c.kind && wifi_for(nets, c.carrier)) c.kind = "wifi";
+  l.checks = _checks;
+  for (const SweptVideo &v : _videos)
+    if (v.hz >= lo_hz && v.hz <= hi_hz) l.videos.push_back(v);
   std::sort(l.signals.begin(), l.signals.end(), [](const Signal &a, const Signal &b) { return a.lo_hz < b.lo_hz; });
   return l;
 }
@@ -111,7 +149,15 @@ std::string BandPicture::Look::json() const {
     o << (i ? "," : "") << "{\"lo_mhz\":" << s.lo_hz / 1e6 << ",\"hi_mhz\":" << s.hi_hz / 1e6 << ",\"kind\":\""
       << s.kind << "\",\"label\":\"" << s.label << "\",\"active\":" << (s.active ? "true" : "false") << "}";
   }
-  o << "]}";
+  o << "]";
+  if (checks) {
+    o << ",\"videos\":[";
+    for (size_t i = 0; i < videos.size(); i++)
+      o << (i ? "," : "") << "{\"mhz\":" << videos[i].hz / 1e6 << ",\"width\":" << videos[i].width_hz / 1e6
+        << ",\"snr\":" << videos[i].snr_db << "}";
+    o << "]";
+  }
+  o << "}";
   return o.str();
 }
 

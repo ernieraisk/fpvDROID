@@ -81,7 +81,10 @@ important are left out. They are not shown in goggles mode.
 - 5 GHz Wi-Fi networks are marked too, as in use or idle.
 - **Alarm** (on a phone) looks at the chosen band every 10 seconds, for about four of them, and beeps and vibrates each
   time it finds a signal at least as strong as **Alarm from**: 6 to 50 dB over the noise, the dashed line on the graph.
-  The beeps are as loud as the phone's alarm volume. Signals recognised as Wi-Fi do not set it off. It runs while the
+  The beeps are as loud as the phone's alarm volume. Only video sets it off:
+  analog video by its line sync, on a Wi-Fi network's frequency too, and the digital systems the app recognises. (DJI's 40
+  and 60 MHz modes are not recognised. On USB 2 analog video can't be checked, and any signal not recognised as Wi-Fi
+  counts.) It runs while the
   Spectrum tab is on the screen: another tab, picking a channel or closing the menu ends it, and it pauses while the app is
   in the background or the screen is off.
 

@@ -1,5 +1,6 @@
 # A test build of the app, for a fork that does not have the project's release key: the APK is signed with a debug key
-# made for the run, and left as the run's artifact. An app signed with any other key has to be uninstalled first.
+# of the fork's own, and left as the run's artifact. The key is made by the first run and kept in the cache, so that one
+# build installs over the last; an app signed with any other key has to be uninstalled first.
 name: test-apk
 
 on:
@@ -20,11 +21,20 @@ jobs:
           git submodule update --init third_party/libusb third_party/wifi-sdr
           git -C third_party/wifi-sdr submodule update --init external/devourer
       - uses: cachix/install-nix-action@v31
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: test-apk-debug-key
       - name: Build
         run: nix-shell --run "scripts/build-android.sh release"
       - uses: actions/upload-artifact@v4
         with:
           name: fpvdroid-spectrum-alarm
           path: android/app/build/outputs/apk/release/app-release.apk
+      - name: Test the radio
+        run: >
+          nix-shell --run "cmake -S native -B build/tests -G Ninja -DFPVDROID_RADIO=ON &&
+          ninja -C build/tests kp_wifi_tests kp_digital_tests kp_spectrum_tests kp_radio_modes_tests &&
+          ctest --test-dir build/tests --output-on-failure -R '^(wifi|digital|spectrum|radio_modes)'"
       - name: Test
         run: nix-shell --run "cd android && gradle --no-daemon testDebugUnitTest --tests '*Spectrum*'"

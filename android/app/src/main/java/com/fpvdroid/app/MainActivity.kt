@@ -429,7 +429,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private fun startSweep() {
         if (link.state != UsbLink.State.RUNNING || testing) return
         val (lo, hi) = Plans.of(settings).span
-        engine.sweep(lo * 1e6, hi * 1e6)
+        engine.sweep(lo * 1e6, hi * 1e6, checkVideo = alarm.on)
         mode = Mode.SWEEP
         alarm.sweepStarted(android.os.SystemClock.elapsedRealtime())
     }

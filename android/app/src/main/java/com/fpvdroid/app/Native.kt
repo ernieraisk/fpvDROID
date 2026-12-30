@@ -30,8 +30,11 @@ interface Engine {
     fun watch(hz: Double, fresh: Boolean, hdzero: Boolean)
     /** Stop decoding (the adapter stays open). */
     fun idle()
-    /** Sweep [loHz]..[hiHz] over and over for the spectrum page, until the next mode call. No picture meanwhile. */
-    fun sweep(loHz: Double, hiHz: Double)
+    /**
+     * Sweep [loHz]..[hiHz] over and over for the spectrum page, until the next mode call. No picture meanwhile.
+     * [checkVideo]: and make sure of what is analog video there ([Spectrum.videos]).
+     */
+    fun sweep(loHz: Double, hiHz: Double, checkVideo: Boolean)
     /** What sweeps and scans have seen of [loHz]..[hiHz], as JSON (native/radio/radio.h, Radio::spectrum_json). */
     fun spectrum(loHz: Double, hiHz: Double): String
     fun streamTest(rateSel: Int, seconds: Double)
@@ -175,7 +178,7 @@ object Native : Engine {
     external override fun scan(preferHz: Double, hdzero: Boolean)
     external override fun watch(hz: Double, fresh: Boolean, hdzero: Boolean)
     external override fun idle()
-    external override fun sweep(loHz: Double, hiHz: Double)
+    external override fun sweep(loHz: Double, hiHz: Double, checkVideo: Boolean)
     external override fun spectrum(loHz: Double, hiHz: Double): String
     external override fun streamTest(rateSel: Int, seconds: Double)
     external override fun setWatchRate(rateSel: Int, fallsBack: Boolean): Boolean

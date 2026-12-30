@@ -59,6 +59,26 @@ class SpectrumAlarmTest {
         assertEquals(5735.0, over(Carrier(5745.0, 18.0, 40f, SignalKind.WIFI), Carrier(5735.0, 19.0, 18f, SignalKind.DJI))!!, 0.0)
     }
 
+    /** The radio has checked for analog video: only that counts, and on a Wi-Fi network's frequency too. */
+    @Test
+    fun whereTheRadioChecksOnlyVideoCounts() {
+        val net = Signal(5650.0, 5670.0, SignalKind.WIFI, "Wi-Fi 132")
+        fun over(carriers: List<Carrier>, videos: List<Carrier>, signals: List<Signal> = emptyList()): Double? {
+            alarm.begin()
+            alarm.sweepStarted(0)
+            assertTrue(alarm.judge(Spectrum(5635.0, 0.5, FloatArray(4), carriers, sweeps = SpectrumAlarm.PASSES,
+                signals = signals, videos = videos), 15))
+            return alarm.over?.mhz
+        }
+        val router = Carrier(5660.0, 17.0, 35f)   // not recognised yet
+        assertNull(over(listOf(router), emptyList()))
+        assertNull(over(listOf(router.copy(kind = SignalKind.DIGITAL)), emptyList(), listOf(net)))
+        val r1 = Carrier(5658.3, 14.0, 28f)
+        assertEquals(5658.3, over(listOf(router.copy(kind = SignalKind.WIFI)), listOf(r1), listOf(net))!!, 0.0)
+        assertNull(over(listOf(router), listOf(r1.copy(snrDb = 14f))))
+        assertEquals(5735.0, over(listOf(router, Carrier(5735.0, 19.0, 18f, SignalKind.DJI)), emptyList())!!, 0.0)
+    }
+
     @Test
     fun theSignalIsForgottenWhenItIsGoneOrTheAlarmIsOff() {
         alarm.begin()

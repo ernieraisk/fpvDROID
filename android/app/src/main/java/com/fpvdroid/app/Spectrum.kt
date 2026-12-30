@@ -45,10 +45,12 @@ data class Signal(val loMhz: Double, val hiMhz: Double, val kind: SignalKind, va
  * from [firstMhz] in steps of [binMhz], NaN where nothing has been seen yet. [atMhz]: the middle of the stretch being
  * swept right now ([atWidthMhz] wide), 0 when the radio is not sweeping. [sweeps]: passes done since the sweep began.
  * [signals]: what the radio has recognised there, a carrier on one tagged with its kind ([Carrier.kind]).
+ * [videos]: the analog video it has made sure of by its lines; null: the sweep did not check for any.
  */
 class Spectrum(
     val firstMhz: Double, val binMhz: Double, val db: FloatArray, val carriers: List<Carrier>,
     val atMhz: Double = 0.0, val atWidthMhz: Double = 33.0, val sweeps: Int = 0, val signals: List<Signal> = emptyList(),
+    val videos: List<Carrier>? = null,
 ) {
     val empty: Boolean get() = db.none { !it.isNaN() }
 
@@ -83,6 +85,13 @@ class Spectrum(
                         val hi = s.optDouble("hi_mhz", Double.NaN)
                         if (lo.isFinite() && hi.isFinite() && hi > lo)
                             add(Signal(lo, hi, kind, s.optString("label", kind.label), s.optBoolean("active", true)))
+                    }
+                },
+                videos = o.optJSONArray("videos")?.let { vs ->
+                    (0 until vs.length()).mapNotNull { vs.optJSONObject(it) }.mapNotNull { v ->
+                        val mhz = v.optDouble("mhz", Double.NaN)
+                        if (mhz.isFinite() && mhz > 0) Carrier(mhz, v.optDouble("width", 0.0), v.optDouble("snr", 0.0).toFloat())
+                        else null
                     }
                 },
             )
