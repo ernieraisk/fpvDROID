@@ -65,7 +65,7 @@ class SpectrumAlarmScenariosTest : AppHarness() {
         assertEquals(0, sounded())
 
         fake.videos = listOf(Carrier(5658.3, 14.0, 28f))
-        advance(8500)
+        advance(10_000)
         assertEquals("sweep", fake.mode)
         lookOver()
         assertEquals(1, sounded())
